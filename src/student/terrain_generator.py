@@ -45,7 +45,6 @@ class TerrainGenerator:
         return max(specification.min_open_tiles, target)
 
     def _straight_cells(self, rows: int, columns: int, target: int):
-        # One uninterrupted row or column gives a simple path on a single axis.
         if target > max(rows, columns):
             return None
         if columns >= target:
