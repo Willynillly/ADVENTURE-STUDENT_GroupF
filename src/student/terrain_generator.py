@@ -53,7 +53,6 @@ class TerrainGenerator:
         return [(row, 0) for row in range(target)]
 
     def _bent_cells(self, rows: int, columns: int, target: int):
-        # A horizontal segment and a vertical segment share one corner.
         if rows < 2 or columns < 2 or target < 3:
             return None
         horizontal = min(columns, target - 1)
@@ -68,7 +67,6 @@ class TerrainGenerator:
         return cells
 
     def _tree_cells(self, rows: int, columns: int, target: int):
-        # Start with a trunk, then grow arms that touch exactly one open cell.
         trunk_row = rows // 2
         trunk_length = min(columns, max(3, target - 2), target)
         if trunk_length < 2:
@@ -108,7 +106,6 @@ class TerrainGenerator:
         return cells
 
     def _general_cells(self, rows: int, columns: int, target: int):
-        # A row-by-row snake stays connected for any requested open-tile count.
         cells = []
         for row in range(rows):
             if row % 2 == 0:
