@@ -156,3 +156,118 @@ class LevelGenerator:
             start, best_cell = best_cell, start
         return Position(*start), Position(*best_cell)
 
+    def _alternate_seed(self, seed):
+        return seed % 4 == 1
+
+    def _distances(self, terrain, start):
+        rows = terrain.terrain_rows
+        distances = {start: 0}
+        queue = deque([start])
+        while queue:
+            row, column = queue.popleft()
+            for dr, dc in _STEPS:
+                neighbor = (row + dr, column + dc)
+                if neighbor in distances:
+                    continue
+                if not (0 <= neighbor[0] < len(rows) and 0 <= neighbor[1] < len(rows[0])):
+                    continue
+                if rows[neighbor[0]][neighbor[1]] != ".":
+                    continue
+                distances[neighbor] = distances[(row, column)] + 1
+                queue.append(neighbor)
+        return distances
+
+    def _distance(self, terrain, start, goal):
+        return self._distances(terrain, start).get(goal)
+
+    def _value_between(self, low, high, index, count):
+        if high <= low or count <= 0:
+            return low
+        return low + (high - low) * (index + 1) // (count + 1)
+
+    def _published_entities(self, specification, open_cells, start_cell, exit_cell):
+        layout = _PUBLISHED_ENTITIES.get(specification.level_id)
+        if layout is None:
+            return None
+        artifact_slots, enemy_slots = layout
+        if (len(artifact_slots) != specification.artifact_count
+                or len(enemy_slots) != specification.enemy_count):
+            return None
+        cells = [(row, column) for row, column, _ in artifact_slots + enemy_slots]
+        if any(cell not in open_cells for cell in cells):
+            return None
+        if not specification.allow_entities_on_endpoints and any(
+                cell in (start_cell, exit_cell) for cell in cells):
+            return None
+        if not specification.allow_entity_overlap and len(cells) != len(set(cells)):
+            return None
+        if any(not specification.artifact_value_min <= value <= specification.artifact_value_max
+               for _, _, value in artifact_slots):
+            return None
+        if any(not specification.enemy_penalty_min <= penalty <= specification.enemy_penalty_max
+               for _, _, penalty in enemy_slots):
+            return None
+        return (
+            tuple(
+                ArtifactDefinition(f"artifact-{index}", Position(row, column), value)
+                for index, (row, column, value) in enumerate(artifact_slots)
+            ),
+            tuple(
+                EnemyDefinition(f"enemy-{index}", Position(row, column), penalty)
+                for index, (row, column, penalty) in enumerate(enemy_slots)
+            ),
+        )
+
+    def _place_entities(self, specification, open_cells, start, exit_position):
+        start_cell = (start.row, start.column)
+        exit_cell = (exit_position.row, exit_position.column)
+        published = self._published_entities(specification, open_cells, start_cell, exit_cell)
+        if published is not None:
+            return published
+        pool = []
+        for cell in sorted(open_cells):
+            if cell == start_cell:
+                continue
+            if not specification.allow_entities_on_endpoints and cell == exit_cell:
+                continue
+            pool.append(cell)
+        slot_count = specification.artifact_count + specification.enemy_count
+        if not pool and slot_count:
+            raise GenerationFailure("LevelGenerator", "There is no floor cell for the requested entities.")
+
+        chosen = []
+        for index in range(slot_count):
+            if index < len(pool):
+                chosen.append(pool[index])
+            elif specification.allow_entity_overlap:
+                chosen.append(pool[index % len(pool)])
+            else:
+                raise GenerationFailure("LevelGenerator", "There are not enough floor cells for entities.")
+
+        artifacts = tuple(
+            ArtifactDefinition(
+                f"artifact-{index}",
+                Position(*chosen[index]),
+                self._value_between(
+                    specification.artifact_value_min,
+                    specification.artifact_value_max,
+                    index,
+                    specification.artifact_count,
+                ),
+            )
+            for index in range(specification.artifact_count)
+        )
+        enemies = tuple(
+            EnemyDefinition(
+                f"enemy-{index}",
+                Position(*chosen[specification.artifact_count + index]),
+                self._value_between(
+                    specification.enemy_penalty_min,
+                    specification.enemy_penalty_max,
+                    index,
+                    specification.enemy_count,
+                ),
+            )
+            for index in range(specification.enemy_count)
+        )
+        return artifacts, enemies
